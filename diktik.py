@@ -665,6 +665,9 @@ class App:
             pass
         try:
             self.root.after(0, self._set_demo_label)
+            if state == "expired":
+                # Демо закончилось — открываем страницу оплаты при каждом запуске
+                self.root.after(1500, self._open_site)
         except Exception:
             pass
 
