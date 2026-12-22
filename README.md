@@ -16,11 +16,12 @@
 
 ## Демо-версия / Demo
 
-Это **бесплатная демо-версия**: 3 дня без ограничений по функциям.
-Полная версия (499 ₽, разовая оплата) — на сайте **evgeniymamonov.com**.
+Это **бесплатная демо-версия**: без ограничения по сроку, к каждой распознанной реплике добавляется водяной знак `[Диктик — ДЕМО]`.
+Полная версия (499 ₽, разовая оплата) — отдельная сборка без водяного знака на сайте **evgeniymamonov.com**.
 
-This is a **free demo**: 3 days with no feature limits.
+This is a **free demo**: no time limit; each recognized phrase gets a `[VoiceNote — DEMO]` watermark.
 Get the full version ($9.99, one-time payment) at **evgeniymamonov.com**.
+Подробнее: [docs/full-version-delivery.md](docs/full-version-delivery.md)
 
 ## Запуск из исходников / Run from source
 

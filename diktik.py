@@ -126,7 +126,8 @@ log.info("Язык интерфейса: %s", UI)
 APP_NAME = "Диктик" if UI == "ru" else "VoiceNote"
 SITE_URL = "https://evgeniymamonov.com"
 
-# Лицензия / демо (единая модель бренда: 3 дня демо, привязка к отпечатку ПК)
+# Лицензия / демо (модель как у Экранника и Кадрика: демо бессрочное
+# с водяным знаком в тексте, полная версия — отдельная сборка DEMO_EDITION=False)
 try:
     import license as lic
     HAS_LIC = True
@@ -134,6 +135,14 @@ try:
 except Exception:
     HAS_LIC = False
     log.info("license не найден — демо отключено (полная версия)")
+
+# Водяной знак демо-редакции (demo_mark.py)
+try:
+    import demo_mark
+    DEMO_EDITION = bool(getattr(demo_mark, "DEMO_EDITION", True))
+except Exception:
+    demo_mark = None
+    DEMO_EDITION = False
 
 TEXTS = {
     "ru": {
@@ -149,6 +158,7 @@ TEXTS = {
         "mic_error": "Ошибка",
         "ready": "Модель готова",
         "lang": "Язык:",
+        "demo_wm": "Демо: текст с водяным знаком",
         "trial_left": "Демо: осталось {n} дн.",
         "demo_over": "Демо закончилось",
         "buy_at": "Полная версия за 499 рублей",
@@ -166,6 +176,7 @@ TEXTS = {
         "mic_error": "Error",
         "ready": "Model ready",
         "lang": "Language:",
+        "demo_wm": "Demo: text carries a watermark",
         "trial_left": "Demo: {n} days left",
         "demo_over": "Demo expired",
         "buy_at": "Full version for $9.99",
@@ -657,9 +668,9 @@ class App:
         self.lic_state = state
         self.lic_left = left
         try:
-            lic.write_status("demo" if state == "trial" else state, left)
-            if state in ("trial", "expired"):
-                lic.demo_ping("demo" if state == "trial" else "expired",
+            lic.write_status("demo" if state in ("demo", "trial") else state, left)
+            if state in ("demo", "trial", "expired"):
+                lic.demo_ping("demo" if state in ("demo", "trial") else "expired",
                               left if state == "trial" else 0)
         except Exception:
             pass
@@ -674,7 +685,10 @@ class App:
     def _set_demo_label(self):
         """Обновляет строку демо и ссылку покупки."""
         try:
-            if self.lic_state == "trial":
+            if self.lic_state == "demo":
+                self.demo_lbl.config(text=T["demo_wm"], fg="#e5c07b")
+                self._show_buy_link()
+            elif self.lic_state == "trial":
                 self.demo_lbl.config(text=T["trial_left"].format(n=self.lic_left),
                                      fg="#e5c07b")
                 self._hide_buy_link()
@@ -738,6 +752,13 @@ class App:
         self.root.after(0, lambda: self._add_text(text))
 
     def _add_text(self, text):
+        # Демо-редакция: к каждой распознанной реплике добавляется водяной знак
+        # (в окне и в копируемом тексте). В context Whisper он не попадает —
+        # context обновляется в Recognizer._transcribe до вызова on_text.
+        if DEMO_EDITION:
+            if demo_mark is None:
+                raise RuntimeError("demo_mark module is missing")
+            text = demo_mark.mark_text(text, UI)
         self.text.insert("end", text + " ")
         self.text.see("end")
 
@@ -796,7 +817,8 @@ def main():
         return
     try:
         if HAS_LIC:
-            lic.demo_ping("demo", 0)
+            if DEMO_EDITION:
+                lic.demo_ping("demo", 0)
             lic.metrika_launch_page()
     except Exception:
         pass

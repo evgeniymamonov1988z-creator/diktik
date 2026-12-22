@@ -1,18 +1,11 @@
 """
-Лицензия / демо (v5 — простой локальный таймер, без интернета и привязки).
+Лицензия / демо (v6 — как у Экранника: демо бессрочное с водяным знаком).
 
-Две сборки из одного кода:
-  * ПОЛНАЯ версия — рядом с .exe НЕТ файла demo.flag → без ограничений.
-  * ДЕМО версия  — рядом с .exe лежит demo.flag → 3 дня, потом блок.
+Две сборки из одного кода (DEMO_EDITION в demo_mark.py):
+  * ПОЛНАЯ версия — DEMO_EDITION = False → без ограничений и без водяного знака.
+  * ДЕМО версия  — DEMO_EDITION = True → без ограничения по сроку, в тексте водяной знак.
 
-Дата первого запуска хранится в двух местах (реестр Windows
-+ скрытый файл в %APPDATA%\\MAMONOV); берётся самая ранняя из двух,
-чтобы перезапись одного из них не сбрасывала срок. Сервера,
-лицензий и отпечатка компьютера больше нет.
-
-Зависимости: только стандартные библиотеки Python.
-Публичные функции status()/status_msstore_aware()/buy_params() сохранены,
-чтобы kadrik.py не менялся по вызовам.
+Ни дат, ни файлов-флагов, ни ключей активации больше нет.
 """
 
 import os
@@ -20,6 +13,12 @@ import sys
 import time
 import math
 import hashlib
+
+try:
+    import demo_mark
+    HAS_DMARK = True
+except Exception:
+    HAS_DMARK = False
 
 # Буквенный код продукта («Кадрик» = AF)
 PRODUCT_CODE = "AG"
@@ -63,15 +62,13 @@ def _app_dir():
 
 
 def _is_demo_edition():
-    """Демо-сборка? Признак — рядом с программой файл demo.flag.
-    Проверяем все возможные папки (.exe / argv[0] / модуль).
-    Нет файла → полная версия без ограничений."""
-    for d in _app_dirs():
+    """Демо-сборка? Как у Экранника — это свойство сборки (DEMO_EDITION),
+    а не файл рядом с программой. demo.flag и даты больше не читаются."""
+    if HAS_DMARK:
         try:
-            if os.path.isfile(os.path.join(d, "demo.flag")):
-                return True
+            return bool(getattr(demo_mark, "DEMO_EDITION", True))
         except Exception:
-            pass
+            return True
     return False
 
 
@@ -284,14 +281,11 @@ def metrika_launch_page(force=False):
 
 
 def evaluate():
-    """(state, days_left): 'activated' | 'trial' | 'expired'.
-    Полная версия — всегда 'activated'. Демо — 3 дня, потом 'expired'."""
+    """(state, days_left): 'activated' | 'demo'.
+    Полная версия — всегда 'activated'. Демо — бессрочное ('demo'), срок не считается."""
     if not _is_demo_edition():
         return "activated", 0
-    remaining = TRIAL_DAYS - (time.time() - _first_run_ts()) / 86400.0
-    if remaining <= 0:
-        return "expired", 0
-    return "trial", max(1, int(math.ceil(remaining)))
+    return "demo", 0
 
 
 def status(base=None):
@@ -342,6 +336,8 @@ def write_status(status, days_left, base=None):
             code, text = "licensed", "Полная версия"
         elif status == "expired":
             code, text = "expired", "Демо закончилось"
+        elif int(days_left or 0) <= 0:
+            code, text = "demo", "Демо: текст с водяным знаком"
         else:
             code, text = "demo", "Демо, осталось дней: " + str(int(days_left))
         data = {

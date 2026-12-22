@@ -1,4 +1,4 @@
-name: Build Windows (folder + installer, signed)
+name: Build Windows demo and full installers (Nuitka)
 
 on:
   workflow_dispatch:
@@ -11,28 +11,18 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  prepare:
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
       - name: Set up JDK (clean OpenJDK / Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install nuitka
 
       - name: Prepare built-in speech model (small, int8)
         shell: pwsh
@@ -72,228 +62,72 @@ jobs:
           $size = [math]::Round((Get-ChildItem jre -Recurse | Measure-Object Length -Sum).Sum/1MB,1)
           Write-Host ("[OK] compact JRE: $size MB")
 
-      - name: Build EXE with Nuitka (standalone folder)
-        shell: cmd
-        run: |
-          python -m nuitka ^
-            --standalone ^
-            --assume-yes-for-downloads ^
-            --enable-plugin=tk-inter ^
-            --include-package=filelock ^
-            --include-package=huggingface_hub ^
-            --include-package=faster_whisper ^
-            --include-package-data=faster_whisper ^
-            --windows-icon-from-ico=diktik.ico ^
-            --windows-console-mode=disable ^
-            --company-name="Mamonov Software" ^
-            --product-name="VoiceNote" ^
-            --file-description="VoiceNote - speech to text" ^
-            --file-version=1.0.0.0 ^
-            --product-version=1.0.0.0 ^
-            --copyright="Copyright (c) Evgeniy Mamonov. All rights reserved." ^
-            --output-dir=dist ^
-            --output-filename=diktik.exe ^
-            diktik.py
-
-      - name: Assemble folder (+ bundle compact Java)
-        shell: pwsh
-        run: |
-          $dist = 'dist\diktik.dist'
-          if (-not (Test-Path $dist)) { Write-Host '[!] build folder not found'; Get-ChildItem dist; exit 1 }
-          Rename-Item -LiteralPath $dist -NewName 'Diktik' -Force
-          # кладём встроенную Java рядом с программой
-          Copy-Item -Path 'jre' -Destination 'dist\Diktik\jre' -Recurse -Force
-          # кладём встроенную модель распознавания рядом с программой
-          Copy-Item -Path 'models' -Destination 'dist\Diktik\models' -Recurse -Force
-          Write-Host '[OK] модель распознавания упакована в папку программы'
-          Write-Host '[OK] Java упакована в папку программы'
-
-      - name: Sign main EXE (own certificate)
-        shell: pwsh
-        env:
-          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
-          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
-        run: |
-          $pfxBytes = [Convert]::FromBase64String($env:SIGN_PFX_BASE64)
-          $pfxPath = Join-Path $env:RUNNER_TEMP 'sign.pfx'
-          [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
-          $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath, $env:SIGN_PFX_PASSWORD, 'Exportable,PersistKeySet')
-          $exe = Get-ChildItem 'dist\Diktik\diktik.exe' | Select-Object -First 1
-          $sig = Set-AuthenticodeSignature -FilePath $exe.FullName -Certificate $cert -TimestampServer "http://timestamp.digicert.com"
-          Write-Host ('[OK] Signed exe -> ' + $sig.Status)
-
-      - name: Mark folder as DEMO
-        shell: pwsh
-        run: |
-          # Делаем папку ДЕМО: кладём demo.flag рядом с .exe → демо 3 дня.
-          New-Item -ItemType File -Path 'dist\Diktik\demo.flag' -Force | Out-Null
-          Write-Host '[OK] demo.flag добавлен'
-
-      - name: Package folder into ZIP
-        shell: pwsh
-        run: |
-          Compress-Archive -Path 'dist\Diktik' -DestinationPath 'dist\Diktik-VoiceNote-windows.zip' -Force
-
-      - name: Build installer (Inno Setup)
-        shell: pwsh
-        run: |
-          $lines = @(
-            '[Setup]',
-            'AppName=Diktik / VoiceNote',
-            'AppVersion=1.0.0',
-            'AppPublisher=Mamonov Software',
-            'DefaultDirName={autopf}\Diktik',
-            'DisableProgramGroupPage=yes',
-            'UninstallDisplayIcon={app}\diktik.exe',
-            'OutputDir=dist',
-            'OutputBaseFilename=Ustanovka Diktik VoiceNote',
-            'Compression=lzma2',
-            'SolidCompression=yes',
-            'WizardStyle=modern',
-            'SetupIconFile=diktik.ico',
-            'PrivilegesRequired=lowest',
-            'ShowLanguageDialog=no',
-            '',
-            '[Languages]',
-            'Name: "en"; MessagesFile: "compiler:Default.isl"',
-            'Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"',
-            '',
-            '[CustomMessages]',
-            'en.AppShortcut=VoiceNote',
-            'ru.AppShortcut=Диктик',
-            '',
-            '[Tasks]',
-            'Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"',
-            '',
-            '[InstallDelete]',
-            'Type: files; Name: "{app}\demo.flag"',
-            '',
-            '[Files]',
-            'Source: "dist\Diktik\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs',
-            '',
-            '[Icons]',
-            'Name: "{group}\{cm:AppShortcut}"; Filename: "{app}\diktik.exe"',
-            'Name: "{autodesktop}\{cm:AppShortcut}"; Filename: "{app}\diktik.exe"',
-            '',
-            '[Run]',
-            'Filename: "{app}\diktik.exe"; Description: "{cm:LaunchProgram,Diktik}"; Flags: nowait postinstall skipifsilent'
-          )
-          $iss = $lines -join "`r`n"
-          $utf8bom = New-Object System.Text.UTF8Encoding $true
-          [System.IO.File]::WriteAllText("$PWD\installer.iss", $iss, $utf8bom)
-          $iscc = @('C:\Program Files (x86)\Inno Setup 6\ISCC.exe','C:\Program Files\Inno Setup 6\ISCC.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' }
-          & $iscc 'installer.iss'
-          if ($LASTEXITCODE -ne 0) { Write-Host '[!] installer build failed'; exit 1 }
-
-      - name: Sign installer (own certificate)
-        shell: pwsh
-        env:
-          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
-          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
-        run: |
-          $pfxBytes = [Convert]::FromBase64String($env:SIGN_PFX_BASE64)
-          $pfxPath = Join-Path $env:RUNNER_TEMP 'sign.pfx'
-          [IO.File]::WriteAllBytes($pfxPath, $pfxBytes)
-          $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath, $env:SIGN_PFX_PASSWORD, 'Exportable,PersistKeySet')
-          $exe = Get-ChildItem 'dist\Ustanovka*.exe' | Select-Object -First 1
-          $sig = Set-AuthenticodeSignature -FilePath $exe.FullName -Certificate $cert -TimestampServer "http://timestamp.digicert.com"
-          Write-Host ('[OK] Signed installer -> ' + $sig.Status)
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: Diktik-VoiceNote-windows
+          name: diktik-runtime
           path: |
-            dist/Diktik-VoiceNote-windows.zip
-            dist/Ustanovka*.exe
+            models
+            jre
           if-no-files-found: error
 
+  build:
+    needs: prepare
+    runs-on: windows-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        edition: [demo, full]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: diktik-runtime
+          path: .
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install nuitka
+      - name: Build, install and verify compiled edition
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: ./tools/build_edition.ps1 -Edition '${{ matrix.edition }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Diktik-${{ matrix.edition }}
+          path: |
+            dist/Ustanovka Diktik VoiceNote.exe
+            dist/Diktik-Full-Setup.exe
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish to rolling release
-        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: auto-build
-          name: "VoiceNote / \u0414\u0438\u043a\u0442\u0438\u043a \u2014 \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u044f\u044f \u0441\u0431\u043e\u0440\u043a\u0430"
-          body: "\u0410\u0432\u0442\u043e\u043c\u0430\u0442\u0438\u0447\u0435\u0441\u043a\u0430\u044f \u0441\u0431\u043e\u0440\u043a\u0430. \u0412\u0441\u0442\u0440\u043e\u0435\u043d\u043d\u0430\u044f \u043a\u043e\u043c\u043f\u0430\u043a\u0442\u043d\u0430\u044f Java, \u043f\u043e\u0434\u043f\u0438\u0441\u044c \u0441\u043e\u0431\u0441\u0442\u0432\u0435\u043d\u043d\u044b\u043c \u0441\u0435\u0440\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u043e\u043c."
+          name: "VoiceNote / Диктик — демо с водяным знаком и полная версия"
+          body: "Демо не ограничено по сроку: к каждой распознанной реплике добавляется водяной знак. Полная версия — отдельная сборка без водяного знака. Дат, ключей и файлов-флагов нет."
           files: |
-            dist/Diktik-VoiceNote-windows.zip
-            dist/Ustanovka*.exe
+            dist/Ustanovka Diktik VoiceNote.exe
+            dist/Diktik-Full-Setup.exe
           make_latest: true
       - name: Upload installers to site (FTP)
-        if: github.ref == 'refs/heads/main'
-        shell: pwsh
-        continue-on-error: false
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.FTP_USER }}
-          FTP_PASS: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          $ErrorActionPreference = 'Continue'
-          if (-not $env:FTP_PASS) { Write-Host '[!] Нет секрета FTP_PASSWORD'; exit 1 }
-          $host_ = $env:FTP_HOST; if (-not $host_) { $host_ = '141.8.192.25' }
-          $host_ = ($host_ -replace '^[a-zA-Z]+://', '').Trim().TrimEnd('/')
-          $user_ = $env:FTP_USER; if (-not $user_) { $user_ = 'a1306338' }
-          # Заливаем в папку сайта, а не в корень FTP (корень не виден из интернета).
-          $baseUrl = 'ftp://' + $host_ + '/domains/evgeniymamonov.com/public_html/'
-          Write-Host ('[i] FTP: ' + $baseUrl)
-          function Get-RemoteSize($remote) {
-            $uri = $baseUrl + $remote
-            $rq = [System.Net.FtpWebRequest]::Create($uri)
-            $rq.Credentials = New-Object System.Net.NetworkCredential($user_, $env:FTP_PASS)
-            $rq.Method = [System.Net.WebRequestMethods+Ftp]::GetFileSize
-            $rq.UsePassive = $true
-            $rq.Timeout = 30000
-            try { return [int64]$rq.GetResponse().ContentLength } catch { return -1 }
-          }
-          function Try-Put($remote, $local) {
-            $size = (Get-Item $local).Length
-            $uri = $baseUrl + $remote
-            $rq = [System.Net.FtpWebRequest]::Create($uri)
-            $rq.Credentials = New-Object System.Net.NetworkCredential($user_, $env:FTP_PASS)
-            $rq.Method = [System.Net.WebRequestMethods+Ftp]::UploadFile
-            $rq.UseBinary = $true
-            $rq.UsePassive = $true
-            $rq.Timeout = 300000
-            $rq.KeepAlive = $false
-            try {
-              $fs = [System.IO.File]::OpenRead($local)
-              $rq.ContentLength = $size
-              $st = $rq.GetRequestStream()
-              $fs.CopyTo($st)
-              $st.Close(); $fs.Close()
-              $rq.GetResponse().Close()
-            } catch {
-              Write-Host ('[!] ошибка отправки ' + $remote + ': ' + $_.Exception.Message)
-              return $false
-            }
-            $now = Get-RemoteSize $remote
-            Write-Host ('[i] ' + $remote + ' -> на сервере ' + $now + ' из ' + $size + ' байт')
-            if ($now -eq $size) {
-              Write-Host ('[OK] залито и проверено: ' + $remote + '  ' + [math]::Round($size/1MB,2) + ' MB')
-              return $true
-            }
-            Write-Host ('[!] РАЗМЕР НЕ СОВПАЛ: ' + $remote)
-            return $false
-          }
-          $okAll = $true
-          $files = @()
-          foreach ($pat in @('dist/Ustanovka*.exe')) {
-            $found = @(Get-ChildItem -Path $pat -ErrorAction SilentlyContinue)
-            if ($found.Count -eq 0) { Write-Host ('[i] нет файла ' + $pat); $okAll = $false; continue }
-            $files += $found
-          }
-          foreach ($f in $files) {
-            $lp = $f.FullName; $name = $f.Name
-            Write-Host ('[i] файл: ' + $name)
-            $done = $false
-            foreach ($dir in @('', 'files/')) {
-              if ($done) { break }
-              $done = Try-Put ($dir + $name) $lp
-            }
-            if (-not $done) { $okAll = $false }
-          }
-          if (-not $okAll) { Write-Host '[!] Не все файлы залиты'; exit 1 }
-          Write-Host '[OK] Все установщики на сайте'
-
-
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: python tools/upload_site.py
