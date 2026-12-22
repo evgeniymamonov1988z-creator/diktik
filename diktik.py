@@ -125,6 +125,8 @@ log.info("Язык интерфейса: %s", UI)
 # ---------------------------------------------------------------------------
 APP_NAME = "Диктик" if UI == "ru" else "VoiceNote"
 SITE_URL = "https://evgeniymamonov.com"
+# Вариант теста показа предложения в демо: "immediate" | "after_action".
+DEMO_OFFER_VARIANT = "immediate"
 
 # Лицензия / демо (модель как у Экранника и Кадрика: демо бессрочное,
 # копирование в демо отключено; полная версия — отдельная сборка DEMO_EDITION=False)
@@ -728,7 +730,7 @@ class App:
         """Открывает страницу оплаты именно этого компьютера (с его отпечатком),
         чтобы после оплаты демо снялось автоматически."""
         from urllib.parse import urlencode
-        params = {"lang": "en" if UI == "en" else "ru"}
+        params = {"lang": "en" if UI == "en" else "ru", "offer": DEMO_OFFER_VARIANT}
         try:
             if HAS_LIC:
                 params.update(lic.buy_params())
