@@ -16,10 +16,10 @@
 
 ## Демо-версия / Demo
 
-Это **бесплатная демо-версия**: без ограничения по сроку, к каждой распознанной реплике добавляется водяной знак `[Диктик — ДЕМО]`.
-Полная версия (499 ₽, разовая оплата) — отдельная сборка без водяного знака на сайте **evgeniymamonov.com**.
+Это **бесплатная демо-версия**: без ограничения по сроку, но с отключённым копированием — при попытке скопировать в буфер попадает надпись «Скопировать и вставить в демо-версии отключено».
+Полная версия (499 ₽, разовая оплата) — отдельная сборка с рабочим копированием на сайте **evgeniymamonov.com**.
 
-This is a **free demo**: no time limit; each recognized phrase gets a `[VoiceNote — DEMO]` watermark.
+This is a **free demo**: no time limit, but copying is disabled — the clipboard gets “Copy and paste is disabled in the demo version”.
 Get the full version ($9.99, one-time payment) at **evgeniymamonov.com**.
 Подробнее: [docs/full-version-delivery.md](docs/full-version-delivery.md)
 

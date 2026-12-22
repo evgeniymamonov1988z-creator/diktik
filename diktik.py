@@ -126,8 +126,8 @@ log.info("Язык интерфейса: %s", UI)
 APP_NAME = "Диктик" if UI == "ru" else "VoiceNote"
 SITE_URL = "https://evgeniymamonov.com"
 
-# Лицензия / демо (модель как у Экранника и Кадрика: демо бессрочное
-# с водяным знаком в тексте, полная версия — отдельная сборка DEMO_EDITION=False)
+# Лицензия / демо (модель как у Экранника и Кадрика: демо бессрочное,
+# копирование в демо отключено; полная версия — отдельная сборка DEMO_EDITION=False)
 try:
     import license as lic
     HAS_LIC = True
@@ -136,7 +136,7 @@ except Exception:
     HAS_LIC = False
     log.info("license не найден — демо отключено (полная версия)")
 
-# Водяной знак демо-редакции (demo_mark.py)
+# Признак демо-редакции (demo_mark.py)
 try:
     import demo_mark
     DEMO_EDITION = bool(getattr(demo_mark, "DEMO_EDITION", True))
@@ -158,7 +158,8 @@ TEXTS = {
         "mic_error": "Ошибка",
         "ready": "Модель готова",
         "lang": "Язык:",
-        "demo_wm": "Демо: текст с водяным знаком",
+        "demo_wm": "Демо: копирование отключено",
+        "copy_blocked": "Скопировать и вставить в демо-версии отключено",
         "trial_left": "Демо: осталось {n} дн.",
         "demo_over": "Демо закончилось",
         "buy_at": "Полная версия за 499 рублей",
@@ -176,7 +177,8 @@ TEXTS = {
         "mic_error": "Error",
         "ready": "Model ready",
         "lang": "Language:",
-        "demo_wm": "Demo: text carries a watermark",
+        "demo_wm": "Demo: copying is disabled",
+        "copy_blocked": "Copy and paste is disabled in the demo version",
         "trial_left": "Demo: {n} days left",
         "demo_over": "Demo expired",
         "buy_at": "Full version for $9.99",
@@ -582,6 +584,8 @@ class App:
         )
         self.text.pack(fill="both", expand=True, padx=8, pady=6)
         self.text.bind("<Button-1>", self.copy_text)
+        self.text.bind("<Control-c>", self._on_copy_key)
+        self.text.bind("<Control-C>", self._on_copy_key)
 
         # — контекстное меню (правая кнопка мыши) —
         self.menu = tk.Menu(root, tearoff=0, bg=BG2, fg=FG,
@@ -617,6 +621,9 @@ class App:
             self.menu.grab_release()
 
     def _menu_copy(self):
+        if DEMO_EDITION:
+            self._block_copy()
+            return
         try:
             sel = self.text.get("sel.first", "sel.last")
         except tk.TclError:
@@ -741,7 +748,24 @@ class App:
         self.text.delete("1.0", "end")
         self.rec.context = ""   # новый текст — без подсказки от старого
 
+    def _block_copy(self):
+        """Демо: вместо текста кладём в буфер надпись — она и вставится."""
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(T["copy_blocked"])
+        except Exception:
+            pass
+        self._set_status_safe(T["copy_blocked"])
+
+    def _on_copy_key(self, event=None):
+        if DEMO_EDITION:
+            self._block_copy()
+            return "break"
+
     def copy_text(self, event=None):
+        if DEMO_EDITION:
+            self._block_copy()
+            return
         content = self.text.get("1.0", "end").strip()
         if content:
             self.root.clipboard_clear()
@@ -752,13 +776,6 @@ class App:
         self.root.after(0, lambda: self._add_text(text))
 
     def _add_text(self, text):
-        # Демо-редакция: к каждой распознанной реплике добавляется водяной знак
-        # (в окне и в копируемом тексте). В context Whisper он не попадает —
-        # context обновляется в Recognizer._transcribe до вызова on_text.
-        if DEMO_EDITION:
-            if demo_mark is None:
-                raise RuntimeError("demo_mark module is missing")
-            text = demo_mark.mark_text(text, UI)
         self.text.insert("end", text + " ")
         self.text.see("end")
 
