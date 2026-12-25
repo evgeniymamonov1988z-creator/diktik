@@ -42,18 +42,7 @@ Rename-Item -LiteralPath $dist -NewName 'Diktik' -Force
 Copy-Item -Path 'jre' -Destination 'dist\Diktik\jre' -Recurse -Force
 Copy-Item -Path 'models' -Destination 'dist\Diktik\models' -Recurse -Force
 
-function Sign-File($file) {
-  if ($env:SIGN_PFX_BASE64 -and $env:SIGN_PFX_PASSWORD) {
-    $pfx = Join-Path $env:RUNNER_TEMP ('sign-' + $Edition + '.pfx')
-    [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
-    $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2($pfx, $env:SIGN_PFX_PASSWORD, 'Exportable,PersistKeySet')
-    $sig = Set-AuthenticodeSignature -FilePath $file -Certificate $cert -TimestampServer 'http://timestamp.digicert.com'
-    if (-not $sig.SignerCertificate -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw 'Signing failed' }
-    Write-Host ('Signature status: ' + $sig.Status)
-    Remove-Item $pfx -Force
-  }
-}
-Sign-File (Join-Path $PWD 'dist\Diktik\diktik.exe')
+# Подпись установщиков выполняется в CI после сборки (job sign -> tools/sign_installers.ps1).
 
 $out = Join-Path $PWD 'dist'
 $appId = if ($isDemo) { 'DiktikDemo' } else { 'Diktik' }
@@ -110,7 +99,7 @@ if (-not $iscc) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -n
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
 $installer = "$out\$baseName.exe"
 if (-not (Test-Path $installer)) { throw ('Installer missing: ' + $installer) }
-Sign-File $installer
+# Подпись установщика выполняется в CI после сборки (job sign -> tools/sign_installers.ps1).
 
 $check = Join-Path $env:RUNNER_TEMP ('installed-' + $Edition)
 if (Test-Path $check) { Remove-Item $check -Recurse -Force }
