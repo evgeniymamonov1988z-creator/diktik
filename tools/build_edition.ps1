@@ -1,4 +1,4 @@
-param([ValidateSet('demo','full')][string]$Edition)
+﻿param([ValidateSet('demo','full')][string]$Edition)
 $ErrorActionPreference = 'Stop'
 $isDemo = $Edition -eq 'demo'
 
